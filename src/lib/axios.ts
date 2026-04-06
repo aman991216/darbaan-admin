@@ -40,7 +40,7 @@ axiosInstance.interceptors.response.use(
         
         return axiosInstance(originalRequest);
       } catch (refreshError) {
-        useAuthStore.getState().logout();
+        void useAuthStore.getState().logout();
         return Promise.reject(refreshError);
       }
     }

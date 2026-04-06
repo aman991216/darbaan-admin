@@ -163,7 +163,7 @@ export function TopBar() {
                 <button
                   type="button"
                   onClick={() => {
-                    logout();
+                    void logout();
                     setIsDropdownOpen(false);
                   }}
                   className="w-full px-4 py-2.5 text-sm flex items-center gap-3 text-danger-600 hover:bg-danger-500/10 transition-colors"

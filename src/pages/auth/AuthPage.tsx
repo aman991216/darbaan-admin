@@ -44,7 +44,7 @@ type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 export default function AuthPage() {
   const navigate = useNavigate();
-  const { login } = useAuthStore();
+  const { login, setAuthSession } = useAuthStore();
   const [isLoading, setIsLoading] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [view, setView] = React.useState<'auth' | 'forgot-password'>('auth');
@@ -71,20 +71,15 @@ export default function AuthPage() {
   const onLoginSubmit = async (data: LoginFormValues) => {
     setIsLoading(true);
     try {
-      const user = {
-        id: '1',
-        name: 'Admin User',
+      await login({
         email: data.email,
-        role: 'admin' as const,
-      };
-      const accessToken = 'mock-jwt-token';
-
-      login(user, accessToken);
+        password: data.password,
+      });
       toast.success('Welcome back!');
       navigate('/');
     } catch (error: any) {
       console.error('Login error:', error);
-      toast.error('Unable to log in right now. Please try again.');
+      toast.error(error?.message || 'Unable to log in right now. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -100,7 +95,7 @@ export default function AuthPage() {
     setIsLoading(true);
     try {
       const response = await axiosInstance.post('/auth/register', data);
-      login(response.data.user, response.data.accessToken);
+      setAuthSession(response.data);
       toast.success('Account created successfully!');
       navigate('/');
     } catch (error: any) {

@@ -4,7 +4,6 @@ import { AppShell } from '@/src/components/layout/AppShell';
 import { useAuthStore } from '@/src/stores/authStore';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { ErrorBoundary } from '@/src/components/shared/ErrorBoundary';
-
 import DashboardPage from '../pages/dashboard/DashboardPage';
 import UsersPage from '../pages/users/UsersPage';
 import AuthPage from '../pages/auth/AuthPage';
@@ -26,8 +25,10 @@ const StaffManagementPage = lazy(() => import('../pages/staff/StaffManagementPag
 const CommunityStaffPage = lazy(() => import('../pages/staff/CommunityStaffPage'));
 const RegistrationPage = lazy(() => import('../pages/registration/RegistrationPage'));
 const AddAmenityPage = lazy(() => import('../pages/registration/AddAmenityPage'));
+const AddFlatPage = lazy(() => import('../pages/registration/AddFlatPage'));
 const SocietyPage = lazy(() => import('../pages/society/SocietyPage'));
 const HomesPage = lazy(() => import('../pages/homes/HomesPage'));
+const SocietyFlatsPage = lazy(() => import('../pages/homes/SocietyFlatsPage'));
 const VendorsPage = lazy(() => import('../pages/vendors/VendorsPage'));
 const InventoryDashboard = lazy(() => import('../pages/shopping/InventoryDashboard'));
 const ProductStockPage = lazy(() => import('../pages/shopping/ProductStockPage'));
@@ -204,6 +205,14 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: 'registration/add-flat',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <AddFlatPage />
+          </Suspense>
+        ),
+      },
+      {
         path: 'society',
         element: (
           <Suspense fallback={<PageLoader />}>
@@ -216,6 +225,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoader />}>
             <HomesPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'homes/:societyId/flats',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <SocietyFlatsPage />
           </Suspense>
         ),
       },
@@ -338,6 +355,14 @@ const router = createBrowserRouter([
       },
       {
         path: 'amenities/facilities',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <FacilitiesPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'amenities/facilities/:societyId',
         element: (
           <Suspense fallback={<PageLoader />}>
             <FacilitiesPage />

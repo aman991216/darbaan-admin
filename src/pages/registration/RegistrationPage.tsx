@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'motion/react';
+import { toast } from 'sonner';
 import { 
   Building2, 
   MapPin, 
@@ -27,6 +28,7 @@ import { Card } from '@/src/components/ui/Card';
 import { Progress } from '@/src/components/ui/Progress';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/src/lib/utils';
+import { useAuthStore } from '@/src/stores/authStore';
 
 // --- Schemas ---
 const step1Schema = z.object({
@@ -55,6 +57,38 @@ const step3Schema = z.object({
 const fullSchema = step1Schema.merge(step2Schema).merge(step3Schema);
 type FormData = z.infer<typeof fullSchema>;
 
+const SOCIETY_API_BASE_URL =
+  import.meta.env.VITE_AUTH_API_BASE_URL ||
+  'https://drb-backend-service.0kwtdyg770jh6.ap-south-1.cs.amazonlightsail.com/api/v1';
+
+const SUBSCRIPTION_TYPE_MAP: Record<FormData['subscriptionType'], string> = {
+  basic: 'BASIC',
+  premium: 'PREMIUM',
+  enterprise: 'ENTERPRISE',
+};
+
+const buildSocietyPayload = (data: FormData) => ({
+  full_nm: data.societyName || '',
+  short_nm: data.shortName || '',
+  subs_type: SUBSCRIPTION_TYPE_MAP[data.subscriptionType] || 'BASIC',
+  email_id: data.email || '',
+  contact_num: data.contactNumber || '',
+  tot_flat_cnt: data.totalFlats || '',
+  add_line_1: data.address || '',
+  add_line_2: [data.city, data.state, data.country].filter(Boolean).join(', '),
+  landmark: data.landmark || '',
+  postal_cd: data.postalCode || '',
+  city: data.city || '',
+  state: data.state || '',
+  country: data.country || '',
+  soc_lat: 0,
+  soc_lng: 0,
+  eff_frm_dt: data.startDate || '',
+  eff_to_dt: data.endDate || '',
+  soc_gst: '',
+  soc_pan: '',
+});
+
 const STEPS = [
   { id: 0, title: 'Basic Information', icon: Building2 },
   { id: 1, title: 'Address Details', icon: MapPin },
@@ -63,6 +97,7 @@ const STEPS = [
 
 export default function RegistrationPage() {
   const navigate = useNavigate();
+  const accessToken = useAuthStore((state) => state.accessToken);
   const [currentStep, setCurrentStep] = useState(0);
   const [submissionState, setSubmissionState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -73,8 +108,7 @@ export default function RegistrationPage() {
     trigger,
     watch,
     setValue,
-    control,
-    formState: { errors, isValid }
+    formState: { errors }
   } = useForm<FormData>({
     resolver: zodResolver(fullSchema),
     mode: 'onChange',
@@ -116,15 +150,36 @@ export default function RegistrationPage() {
 
   const onSubmit = async (data: FormData) => {
     setSubmissionState('submitting');
-    // Mock API submission
-    setTimeout(() => {
-      // Simulate random success/error for demonstration
-      if (Math.random() > 0.1) {
-        setSubmissionState('success');
-      } else {
-        setSubmissionState('error');
+
+    try {
+      const response = await fetch(`${SOCIETY_API_BASE_URL}/societies/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify(buildSocietyPayload(data)),
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.detail ||
+            result?.error ||
+            'Failed to create society',
+        );
       }
-    }, 1500);
+
+      toast.success('Society registered successfully!');
+      setSubmissionState('success');
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to register society right now.';
+      toast.error(message);
+      setSubmissionState('error');
+    }
   };
 
   // --- Image Upload Handler ---

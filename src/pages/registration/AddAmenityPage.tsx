@@ -3,6 +3,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'motion/react';
+import { toast } from 'sonner';
 import { 
   Building2, 
   Clock, 
@@ -23,6 +24,7 @@ import { Switch } from '@/src/components/ui/Switch';
 import { Textarea } from '@/src/components/ui/Textarea';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/src/lib/utils';
+import { useAuthStore } from '@/src/stores/authStore';
 
 // --- Schemas ---
 const step1Schema = z.object({
@@ -50,6 +52,47 @@ const step2Schema = z.object({
 const fullSchema = step1Schema.merge(step2Schema);
 type FormData = z.infer<typeof fullSchema>;
 
+interface SocietyOption {
+  id: string;
+  name: string;
+}
+
+interface SocietyApiItem {
+  soc_key?: string | number;
+  full_nm?: string;
+  short_nm?: string;
+}
+
+const API_BASE_URL =
+  import.meta.env.VITE_AUTH_API_BASE_URL ||
+  'https://drb-backend-service.0kwtdyg770jh6.ap-south-1.cs.amazonlightsail.com/api/v1';
+
+const AMENITY_CATEGORY_OPTIONS = [
+  { value: 'GYM', label: 'Gymnasium' },
+  { value: 'SWM', label: 'Swimming Pool' },
+];
+
+const mapSocietyOption = (item: SocietyApiItem): SocietyOption => ({
+  id: String(item.soc_key ?? ''),
+  name: item.full_nm ?? item.short_nm ?? 'Unnamed Society',
+});
+
+const buildAmenityPayload = (data: FormData) => ({
+  soc_key: data.societyId,
+  amn_ctgry: data.category,
+  amn_desc: data.description,
+  open_time: data.openTime,
+  close_time: data.closeTime,
+  amn_paid_svc_ind: data.isPaid ? 'Y' : 'N',
+  amn_slot_type: data.bookingType === 'hourly' ? 'H' : 'F',
+  fee_per_slot: {
+    amount: data.isPaid ? Number(data.fees || 0) : 0,
+    currency: 'INR',
+    deposit: 1000,
+  },
+  amn_multiple_slot_ind: 'N',
+});
+
 const STEPS = [
   { id: 0, title: 'Basic Info', icon: Building2 },
   { id: 1, title: 'Availability & Pricing', icon: Clock },
@@ -57,8 +100,11 @@ const STEPS = [
 
 export default function AddAmenityPage() {
   const navigate = useNavigate();
+  const accessToken = useAuthStore((state) => state.accessToken);
   const [currentStep, setCurrentStep] = useState(0);
   const [submissionState, setSubmissionState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
+  const [societies, setSocieties] = useState<SocietyOption[]>([]);
+  const [societiesLoading, setSocietiesLoading] = useState(true);
 
   const {
     register,
@@ -81,6 +127,44 @@ export default function AddAmenityPage() {
 
   const isPaid = watch('isPaid');
 
+  React.useEffect(() => {
+    const fetchSocieties = async () => {
+      try {
+        setSocietiesLoading(true);
+
+        const response = await fetch(`${API_BASE_URL}/societies/?page=1&per_page=100`, {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(result?.detail || result?.message || 'Failed to fetch societies');
+        }
+
+        const societyList = Array.isArray(result?.data?.data)
+          ? result.data.data
+          : Array.isArray(result?.data)
+            ? result.data
+            : Array.isArray(result)
+              ? result
+              : [];
+
+        setSocieties(societyList.map(mapSocietyOption).filter((item) => item.id));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unable to load societies';
+        toast.error(message);
+      } finally {
+        setSocietiesLoading(false);
+      }
+    };
+
+    void fetchSocieties();
+  }, [accessToken]);
+
   // --- Step Validation & Navigation ---
   const handleNext = async () => {
     let fieldsToValidate: any[] = [];
@@ -100,15 +184,35 @@ export default function AddAmenityPage() {
 
   const onSubmit = async (data: FormData) => {
     setSubmissionState('submitting');
-    // Mock API submission
-    setTimeout(() => {
-      // Simulate random success/error for demonstration
-      if (Math.random() > 0.1) {
-        setSubmissionState('success');
-      } else {
-        setSubmissionState('error');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/amenities/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify(buildAmenityPayload(data)),
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.detail ||
+            result?.error ||
+            'Failed to add amenity',
+        );
       }
-    }, 1500);
+
+      toast.success('Amenity added successfully!');
+      setSubmissionState('success');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save amenity';
+      toast.error(message);
+      setSubmissionState('error');
+    }
   };
 
   // --- Determine if CTA should be disabled ---
@@ -219,10 +323,14 @@ export default function AddAmenityPage() {
                         )}
                         {...register('societyId')}
                       >
-                        <option value="" disabled>Select a society...</option>
-                        <option value="soc_1">Darbaan Heights</option>
-                        <option value="soc_2">Sunshine Apartments</option>
-                        <option value="soc_3">Green Valley Complex</option>
+                        <option value="" disabled>
+                          {societiesLoading ? 'Loading societies...' : 'Select a society...'}
+                        </option>
+                        {societies.map((society) => (
+                          <option key={society.id} value={society.id}>
+                            {society.name}
+                          </option>
+                        ))}
                       </select>
                       <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground">
                         <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.93179 5.43179C4.75605 5.60753 4.75605 5.89245 4.93179 6.06819L7.43179 8.56819C7.60753 8.74393 7.89245 8.74393 8.06819 8.56819L10.5682 6.06819C10.7439 5.89245 10.7439 5.60753 10.5682 5.43179C10.3924 5.25605 10.1075 5.25605 9.93179 5.43179L7.75 7.61358L5.56819 5.43179C5.39245 5.25605 5.10753 5.25605 4.93179 5.43179Z" fill="currentColor" fillRule="evenodd" clipRule="evenodd"></path></svg>
@@ -243,11 +351,11 @@ export default function AddAmenityPage() {
                         {...register('category')}
                       >
                         <option value="" disabled>Select a category...</option>
-                        <option value="gym">Gymnasium</option>
-                        <option value="pool">Swimming Pool</option>
-                        <option value="clubhouse">Clubhouse</option>
-                        <option value="tennis">Tennis Court</option>
-                        <option value="party_hall">Party Hall</option>
+                        {AMENITY_CATEGORY_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
                       </select>
                       <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground">
                         <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.93179 5.43179C4.75605 5.60753 4.75605 5.89245 4.93179 6.06819L7.43179 8.56819C7.60753 8.74393 7.89245 8.74393 8.06819 8.56819L10.5682 6.06819C10.7439 5.89245 10.7439 5.60753 10.5682 5.43179C10.3924 5.25605 10.1075 5.25605 9.93179 5.43179L7.75 7.61358L5.56819 5.43179C5.39245 5.25605 5.10753 5.25605 4.93179 5.43179Z" fill="currentColor" fillRule="evenodd" clipRule="evenodd"></path></svg>

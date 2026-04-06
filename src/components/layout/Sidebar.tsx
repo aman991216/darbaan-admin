@@ -104,7 +104,8 @@ const navigation = [
         icon: UserPlus,
         subItems: [
           { name: 'Register Society', href: '/registration' },
-          { name: 'Add Amenities', href: '/registration/add-amenity' }
+          { name: 'Add Amenities', href: '/registration/add-amenity' },
+          { name: 'Add Flat', href: '/registration/add-flat' }
         ]
       },
       { name: 'Society', href: '/society', icon: Building2 },
@@ -358,7 +359,7 @@ export function Sidebar() {
             variant="ghost"
             className={cn('w-full justify-start text-muted-foreground hover:bg-destructive/10 hover:text-destructive', (sidebarCollapsed && !mobileMenuOpen) && 'px-0 justify-center')}
             onClick={() => {
-              logout();
+              void logout();
               setMobileMenu(false);
             }}
           >
