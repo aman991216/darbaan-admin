@@ -5,16 +5,26 @@ import {
   Building2,
   Home,
   Layers3,
+  MoreVertical,
+  Pencil,
   Plus,
   Ruler,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
 import { Badge } from '@/src/components/ui/Badge';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { Card } from '@/src/components/ui/Card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/src/components/ui/DropdownMenu';
 import { useAuthStore } from '@/src/stores/authStore';
+import { toast } from 'sonner';
 
 interface FlatApiItem {
   flat_key?: string | number;
@@ -35,6 +45,7 @@ interface FlatRow {
   tower: string;
   area: string;
   openArea: string;
+  raw: FlatApiItem;
 }
 
 const API_BASE_URL =
@@ -54,6 +65,7 @@ const mapFlat = (item: FlatApiItem): FlatRow => ({
   tower: toDisplayValue(item.flat_tower),
   area: toDisplayValue(item.flat_area_in_sqft, ' sq ft'),
   openArea: toDisplayValue(item.open_area_in_sqft, ' sq ft'),
+  raw: item,
 });
 
 export default function SocietyFlatsPage() {
@@ -131,6 +143,40 @@ export default function SocietyFlatsPage() {
     );
   });
 
+  const handleEditFlat = (flat: FlatRow) => {
+    navigate(`/registration/edit-flat/${flat.id}`, {
+      state: { flat: flat.raw, societyId, societyName },
+    });
+  };
+
+  const handleDeleteFlat = async (flat: FlatRow) => {
+    const confirmed = window.confirm(`Delete flat ${flat.flatNumber}? This action cannot be undone.`);
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(
+        `https://container-service-1.jgv0f2p99cm9i.ap-south-1.cs.amazonlightsail.com/api/societies/flats/${flat.id}/`,
+        {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+        },
+      );
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.detail || result?.message || 'Failed to delete flat');
+      }
+
+      setFlats((current) => current.filter((item) => item.id !== flat.id));
+      toast.success('Flat deleted successfully!');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to delete flat');
+    }
+  };
+
   return (
     <div className="space-y-8 pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -178,19 +224,20 @@ export default function SocietyFlatsPage() {
 
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="grid grid-cols-12 gap-4 p-4 border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          <div className="col-span-3">Flat</div>
+          <div className="col-span-2">Flat</div>
           <div className="col-span-2">Floor</div>
           <div className="col-span-2">Type</div>
           <div className="col-span-2">Tower</div>
           <div className="col-span-2">Area</div>
           <div className="col-span-1">Open</div>
+          <div className="col-span-1 text-center">Actions</div>
         </div>
 
         {isLoading ? (
           <div className="divide-y divide-border/50">
             {[...Array(5)].map((_, i) => (
               <div key={i} className="grid grid-cols-12 gap-4 p-4 items-center h-[72px]">
-                <div className="col-span-3 flex items-center gap-3">
+                <div className="col-span-2 flex items-center gap-3">
                   <Skeleton className="h-10 w-10 rounded-lg shrink-0" />
                   <div className="space-y-2 w-full">
                     <Skeleton className="h-4 w-1/2" />
@@ -202,6 +249,7 @@ export default function SocietyFlatsPage() {
                 <div className="col-span-2"><Skeleton className="h-4 w-2/3" /></div>
                 <div className="col-span-2"><Skeleton className="h-4 w-2/3" /></div>
                 <div className="col-span-1"><Skeleton className="h-4 w-2/3" /></div>
+                <div className="col-span-1"><Skeleton className="h-8 w-8 rounded-full" /></div>
               </div>
             ))}
           </div>
@@ -239,7 +287,7 @@ export default function SocietyFlatsPage() {
                 key={flat.id}
                 className="grid grid-cols-12 gap-4 p-4 items-center min-h-[72px] even:bg-muted/20 odd:bg-transparent hover:bg-muted/40 transition-colors"
               >
-                <div className="col-span-3 flex items-center gap-3">
+                <div className="col-span-2 flex items-center gap-3">
                   <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
                     <Home className="h-5 w-5" />
                   </div>
@@ -259,6 +307,28 @@ export default function SocietyFlatsPage() {
                   {flat.area}
                 </div>
                 <div className="col-span-1 text-sm text-foreground">{flat.openArea}</div>
+                <div className="col-span-1 flex justify-center">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-primary/10 text-primary hover:bg-primary/15">
+                        <MoreVertical className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-40">
+                      <DropdownMenuItem onClick={() => handleEditFlat(flat)}>
+                        <Pencil className="mr-2 h-4 w-4 text-primary" />
+                        Edit Flat
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => handleDeleteFlat(flat)}
+                        className="text-danger-600 focus:text-danger-700"
+                      >
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        Delete Flat
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             ))}
           </div>

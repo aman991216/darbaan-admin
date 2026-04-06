@@ -23,7 +23,7 @@ import { Input } from '@/src/components/ui/Input';
 import { Label } from '@/src/components/ui/Label';
 import { Progress } from '@/src/components/ui/Progress';
 import { cn } from '@/src/lib/utils';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuthStore } from '@/src/stores/authStore';
 
 const step1Schema = z.object({
@@ -53,9 +53,23 @@ interface SocietyApiItem {
   short_nm?: string;
 }
 
+interface FlatDetail {
+  flat_key?: string | number;
+  soc_key?: string | number;
+  flat_flr?: string | number;
+  flat_no?: string;
+  flat_type?: string;
+  flat_tower?: string;
+  flat_area_in_sqft?: string | number;
+  open_area_in_sqft?: string | number;
+}
+
 const API_BASE_URL =
   import.meta.env.VITE_AUTH_API_BASE_URL ||
   'https://drb-backend-service.0kwtdyg770jh6.ap-south-1.cs.amazonlightsail.com/api/v1';
+
+const FLATS_EDIT_API_BASE_URL =
+  'https://container-service-1.jgv0f2p99cm9i.ap-south-1.cs.amazonlightsail.com/api/societies';
 
 const FLAT_TYPE_OPTIONS = [
   { value: '1BHK', label: '1 BHK' },
@@ -85,18 +99,37 @@ const buildFlatPayload = (data: FormData) => ({
   open_area_in_sqft: Number(data.openArea),
 });
 
+const applyFlatFormValues = (
+  flat: FlatDetail,
+  fallbackSocietyId: string | undefined,
+  resetForm: (values: FormData) => void,
+) => {
+  resetForm({
+    societyId: String(flat.soc_key ?? fallbackSocietyId ?? ''),
+    flatFloor: String(flat.flat_flr ?? ''),
+    flatNumber: flat.flat_no || '',
+    flatType: flat.flat_type || '2BHK',
+    flatTower: flat.flat_tower || '',
+    flatArea: String(flat.flat_area_in_sqft ?? ''),
+    openArea: String(flat.open_area_in_sqft ?? 0),
+  });
+};
+
 export default function AddFlatPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { flatId } = useParams();
   const accessToken = useAuthStore((state) => state.accessToken);
   const [currentStep, setCurrentStep] = useState(0);
   const [submissionState, setSubmissionState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [societies, setSocieties] = useState<SocietyOption[]>([]);
   const [societiesLoading, setSocietiesLoading] = useState(true);
+  const isEditMode = Boolean(flatId);
 
   const {
     register,
     handleSubmit,
+    reset,
     setValue,
     trigger,
     watch,
@@ -153,11 +186,17 @@ export default function AddFlatPage() {
   }, [accessToken]);
 
   useEffect(() => {
-    const state = location.state as { societyId?: string } | null;
+    const state = location.state as { societyId?: string; flat?: FlatDetail } | null;
+
+    if (isEditMode && state?.flat) {
+      applyFlatFormValues(state.flat, state?.societyId, reset);
+      return;
+    }
+
     if (state?.societyId) {
       setValue('societyId', state.societyId, { shouldValidate: true });
     }
-  }, [location.state, setValue]);
+  }, [isEditMode, location.state, reset, setValue]);
 
   const handleNext = async () => {
     const fieldsToValidate =
@@ -181,14 +220,19 @@ export default function AddFlatPage() {
     setSubmissionState('submitting');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/flats/`, {
-        method: 'POST',
+      const response = await fetch(
+        isEditMode && flatId
+          ? `${FLATS_EDIT_API_BASE_URL}/flats/${flatId}/`
+          : `${API_BASE_URL}/flats/`,
+        {
+        method: isEditMode ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
         body: JSON.stringify(buildFlatPayload(data)),
-      });
+        },
+      );
 
       const result = await response.json().catch(() => null);
 
@@ -197,14 +241,20 @@ export default function AddFlatPage() {
           result?.message ||
             result?.detail ||
             result?.error ||
-            'Failed to add flat',
+            (isEditMode ? 'Failed to update flat' : 'Failed to add flat'),
         );
       }
 
-      toast.success('Flat added successfully!');
+      toast.success(isEditMode ? 'Flat updated successfully!' : 'Flat added successfully!');
       setSubmissionState('success');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to save flat');
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : isEditMode
+            ? 'Unable to update flat'
+            : 'Unable to save flat',
+      );
       setSubmissionState('error');
     }
   };
@@ -229,9 +279,13 @@ export default function AddFlatPage() {
         >
           <CheckCircle2 className="h-12 w-12" />
         </motion.div>
-        <h1 className="text-3xl font-bold tracking-tight mb-2">Flat added successfully</h1>
+        <h1 className="text-3xl font-bold tracking-tight mb-2">
+          {isEditMode ? 'Flat updated successfully' : 'Flat added successfully'}
+        </h1>
         <p className="text-muted-foreground mb-8 max-w-md">
-          The flat has been registered and linked to the selected society.
+          {isEditMode
+            ? 'The flat details have been updated for this society.'
+            : 'The flat has been registered and linked to the selected society.'}
         </p>
         <Button size="lg" onClick={() => navigate('/homes')} className="w-full sm:w-auto px-8">
           Go to Homes <ArrowRight className="ml-2 h-4 w-4" />
@@ -274,7 +328,9 @@ export default function AddFlatPage() {
             {React.createElement(STEPS[currentStep].icon, { className: 'h-5 w-5' })}
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Add Flat</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              {isEditMode ? 'Edit Flat' : 'Add Flat'}
+            </h1>
             <p className="text-sm text-muted-foreground">{STEPS[currentStep].title}</p>
           </div>
         </div>
@@ -436,7 +492,7 @@ export default function AddFlatPage() {
                 isLoading={submissionState === 'submitting'}
                 className="w-full sm:w-auto sm:ml-auto px-8 h-11"
               >
-                Save Flat <CheckCircle2 className="ml-2 h-4 w-4" />
+                {isEditMode ? 'Update Flat' : 'Save Flat'} <CheckCircle2 className="ml-2 h-4 w-4" />
               </Button>
             )}
           </div>

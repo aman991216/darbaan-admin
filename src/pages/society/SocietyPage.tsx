@@ -42,6 +42,7 @@ interface Society {
   startDate: string;
   endDate: string;
   status: 'BASIC' | 'FREE';
+  raw: SocietyApiItem;
 }
 
 interface SocietyApiItem {
@@ -100,6 +101,7 @@ const mapSociety = (item: SocietyApiItem): Society => ({
   startDate: formatDate(item.eff_frm_dt),
   endDate: formatDate(item.eff_to_dt),
   status: String(item.subs_type).toUpperCase() === 'FREE' ? 'FREE' : 'BASIC',
+  raw: item,
 });
 
 export default function SocietyPage() {
@@ -181,6 +183,37 @@ export default function SocietyPage() {
     navigate(`/homes/${society.id}/flats`, {
       state: { societyName: society.name },
     });
+  };
+
+  const handleEditSociety = (society: Society) => {
+    navigate(`/registration/edit-society/${society.id}`, {
+      state: { society: society.raw, societyName: society.name },
+    });
+  };
+
+  const handleDeleteSociety = async (society: Society) => {
+    const confirmed = window.confirm(`Delete ${society.name}? This action cannot be undone.`);
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(`${SOCIETY_API_BASE_URL}/societies/${society.id}/`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+      });
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.detail || result?.message || 'Failed to delete society');
+      }
+
+      setSocieties((current) => current.filter((item) => item.id !== society.id));
+      toast.success('Society deleted successfully!');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to delete society');
+    }
   };
 
   const uniqueCities = Array.from(
@@ -442,7 +475,7 @@ export default function SocietyPage() {
                           <LayoutGrid className="mr-2 h-4 w-4 text-primary" />
                           Show Amenities
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => handlePlaceholderAction('Edit Details')}>
+                        <DropdownMenuItem onClick={() => handleEditSociety(society)}>
                           <Pencil className="mr-2 h-4 w-4 text-primary" />
                           Edit Details
                         </DropdownMenuItem>
@@ -452,7 +485,7 @@ export default function SocietyPage() {
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          onClick={() => handlePlaceholderAction('Delete Society')}
+                          onClick={() => handleDeleteSociety(society)}
                           className="text-danger-600 focus:text-danger-700"
                         >
                           <Trash2 className="mr-2 h-4 w-4" />

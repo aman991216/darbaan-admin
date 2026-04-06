@@ -205,10 +205,34 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: 'registration/edit-amenity/:amenityId',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <AddAmenityPage />
+          </Suspense>
+        ),
+      },
+      {
         path: 'registration/add-flat',
         element: (
           <Suspense fallback={<PageLoader />}>
             <AddFlatPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'registration/edit-flat/:flatId',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <AddFlatPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'registration/edit-society/:societyId',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <RegistrationPage />
           </Suspense>
         ),
       },

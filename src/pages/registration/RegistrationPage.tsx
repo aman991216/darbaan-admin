@@ -26,7 +26,7 @@ import { Input } from '@/src/components/ui/Input';
 import { Label } from '@/src/components/ui/Label';
 import { Card } from '@/src/components/ui/Card';
 import { Progress } from '@/src/components/ui/Progress';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from '@/src/lib/utils';
 import { useAuthStore } from '@/src/stores/authStore';
 
@@ -56,6 +56,24 @@ const step3Schema = z.object({
 
 const fullSchema = step1Schema.merge(step2Schema).merge(step3Schema);
 type FormData = z.infer<typeof fullSchema>;
+
+interface SocietyDetail {
+  soc_key?: string | number;
+  full_nm?: string;
+  short_nm?: string;
+  subs_type?: string;
+  email_id?: string;
+  contact_num?: string;
+  tot_flat_cnt?: string | number;
+  add_line_1?: string;
+  landmark?: string;
+  postal_cd?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  eff_frm_dt?: string;
+  eff_to_dt?: string;
+}
 
 const SOCIETY_API_BASE_URL =
   import.meta.env.VITE_AUTH_API_BASE_URL ||
@@ -89,6 +107,20 @@ const buildSocietyPayload = (data: FormData) => ({
   soc_pan: '',
 });
 
+const toFormSubscriptionType = (value: unknown): FormData['subscriptionType'] => {
+  const normalized = String(value || '').toUpperCase();
+  if (normalized === 'BASIC') return 'basic';
+  if (normalized === 'ENTERPRISE') return 'enterprise';
+  return 'premium';
+};
+
+const formatDateForInput = (value: unknown) => {
+  if (!value || typeof value !== 'string') return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toISOString().slice(0, 10);
+};
+
 const STEPS = [
   { id: 0, title: 'Basic Information', icon: Building2 },
   { id: 1, title: 'Address Details', icon: MapPin },
@@ -97,10 +129,13 @@ const STEPS = [
 
 export default function RegistrationPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { societyId } = useParams();
   const accessToken = useAuthStore((state) => state.accessToken);
   const [currentStep, setCurrentStep] = useState(0);
   const [submissionState, setSubmissionState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const isEditMode = Boolean(societyId);
 
   const {
     register,
@@ -108,6 +143,7 @@ export default function RegistrationPage() {
     trigger,
     watch,
     setValue,
+    reset,
     formState: { errors }
   } = useForm<FormData>({
     resolver: zodResolver(fullSchema),
@@ -116,6 +152,33 @@ export default function RegistrationPage() {
       subscriptionType: 'premium',
     }
   });
+
+  useEffect(() => {
+    if (!isEditMode) return;
+
+    alert('You are in edit mode. The form will be pre-filled with existing society details for editing.');
+    const locationState = location.state as { society?: SocietyDetail; societyName?: string } | null;
+    const source = locationState?.society;
+
+    if (!source) return;
+
+    reset({
+      societyName: source.full_nm || locationState?.societyName || '',
+      shortName: source.short_nm || '',
+      email: source.email_id || '',
+      contactNumber: source.contact_num || '',
+      totalFlats: String(source.tot_flat_cnt ?? ''),
+      address: source.add_line_1 || '',
+      landmark: source.landmark || '',
+      postalCode: source.postal_cd || '',
+      city: source.city || '',
+      state: source.state || '',
+      country: source.country || '',
+      subscriptionType: toFormSubscriptionType(source.subs_type),
+      startDate: formatDateForInput(source.eff_frm_dt),
+      endDate: formatDateForInput(source.eff_to_dt),
+    });
+  }, [isEditMode, location.state, reset]);
 
   // --- Smart UX: Auto-detect City/State from Postal Code ---
   const postalCode = watch('postalCode');
@@ -152,14 +215,19 @@ export default function RegistrationPage() {
     setSubmissionState('submitting');
 
     try {
-      const response = await fetch(`${SOCIETY_API_BASE_URL}/societies/`, {
-        method: 'POST',
+      const response = await fetch(
+        isEditMode && societyId
+          ? `${SOCIETY_API_BASE_URL}/societies/${societyId}/`
+          : `${SOCIETY_API_BASE_URL}/societies/`,
+        {
+        method: isEditMode ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
         body: JSON.stringify(buildSocietyPayload(data)),
-      });
+        },
+      );
 
       const result = await response.json().catch(() => null);
 
@@ -168,15 +236,19 @@ export default function RegistrationPage() {
           result?.message ||
             result?.detail ||
             result?.error ||
-            'Failed to create society',
+            (isEditMode ? 'Failed to update society' : 'Failed to create society'),
         );
       }
 
-      toast.success('Society registered successfully!');
+      toast.success(isEditMode ? 'Society updated successfully!' : 'Society registered successfully!');
       setSubmissionState('success');
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : 'Unable to register society right now.';
+        error instanceof Error
+          ? error.message
+          : isEditMode
+            ? 'Unable to update society right now.'
+            : 'Unable to register society right now.';
       toast.error(message);
       setSubmissionState('error');
     }
@@ -216,9 +288,13 @@ export default function RegistrationPage() {
         >
           <CheckCircle2 className="h-12 w-12" />
         </motion.div>
-        <h1 className="text-3xl font-bold tracking-tight mb-2">Society Created Successfully!</h1>
+        <h1 className="text-3xl font-bold tracking-tight mb-2">
+          {isEditMode ? 'Society Updated Successfully!' : 'Society Created Successfully!'}
+        </h1>
         <p className="text-muted-foreground mb-8 max-w-md">
-          Your society profile has been set up. You can now start managing residents, staff, and billing.
+          {isEditMode
+            ? 'Your society details have been updated. You can continue managing amenities, flats, and billing.'
+            : 'Your society profile has been set up. You can now start managing residents, staff, and billing.'}
         </p>
         <Button size="lg" onClick={() => navigate('/')} className="w-full sm:w-auto px-8">
           Go to Dashboard <ArrowRight className="ml-2 h-4 w-4" />
@@ -263,7 +339,9 @@ export default function RegistrationPage() {
             {React.createElement(STEPS[currentStep].icon, { className: "h-5 w-5" })}
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">{STEPS[currentStep].title}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              {isEditMode ? 'Edit Society' : STEPS[currentStep].title}
+            </h1>
             <p className="text-sm text-muted-foreground">Please fill in the details below.</p>
           </div>
         </div>
@@ -541,7 +619,7 @@ export default function RegistrationPage() {
                 isLoading={submissionState === 'submitting'}
                 className="w-full sm:w-auto sm:ml-auto px-8"
               >
-                Create Society <CheckCircle2 className="ml-2 h-4 w-4" />
+                {isEditMode ? 'Update Society' : 'Create Society'} <CheckCircle2 className="ml-2 h-4 w-4" />
               </Button>
             )}
           </div>

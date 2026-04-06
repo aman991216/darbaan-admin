@@ -22,7 +22,7 @@ import { Card } from '@/src/components/ui/Card';
 import { Progress } from '@/src/components/ui/Progress';
 import { Switch } from '@/src/components/ui/Switch';
 import { Textarea } from '@/src/components/ui/Textarea';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from '@/src/lib/utils';
 import { useAuthStore } from '@/src/stores/authStore';
 
@@ -63,9 +63,24 @@ interface SocietyApiItem {
   short_nm?: string;
 }
 
+interface AmenityDetail {
+  amn_key?: string | number;
+  soc_key?: string | number;
+  amn_ctgry?: string;
+  amn_desc?: string;
+  open_time?: string;
+  close_time?: string;
+  amn_paid_svc_ind?: string;
+  amn_slot_type?: string;
+  fee_per_slot?: Array<Record<string, unknown>> | { amount?: number; currency?: string; deposit?: number } | null;
+}
+
 const API_BASE_URL =
   import.meta.env.VITE_AUTH_API_BASE_URL ||
   'https://drb-backend-service.0kwtdyg770jh6.ap-south-1.cs.amazonlightsail.com/api/v1';
+
+const AMENITY_EDIT_API_BASE_URL =
+  'https://container-service-1.jgv0f2p99cm9i.ap-south-1.cs.amazonlightsail.com/api/societies';
 
 const AMENITY_CATEGORY_OPTIONS = [
   { value: 'GYM', label: 'Gymnasium' },
@@ -93,6 +108,32 @@ const buildAmenityPayload = (data: FormData) => ({
   amn_multiple_slot_ind: 'N',
 });
 
+const getAmenityFee = (feePerSlot: AmenityDetail['fee_per_slot']) => {
+  if (!feePerSlot) return '';
+  if (!Array.isArray(feePerSlot)) return String(feePerSlot.amount ?? '');
+  const firstFee = feePerSlot.find((slot) => Number((slot as { fee?: unknown }).fee ?? 0) > 0) as
+    | { fee?: string | number }
+    | undefined;
+  return firstFee?.fee ? String(firstFee.fee) : '';
+};
+
+const applyAmenityFormValues = (
+  amenity: AmenityDetail,
+  fallbackSocietyId: string | undefined,
+  resetForm: (values: FormData) => void,
+) => {
+  resetForm({
+    societyId: String(amenity.soc_key ?? fallbackSocietyId ?? ''),
+    category: amenity.amn_ctgry || '',
+    description: amenity.amn_desc || '',
+    openTime: amenity.open_time || '',
+    closeTime: amenity.close_time || '',
+    bookingType: amenity.amn_slot_type === 'H' ? 'hourly' : 'daily',
+    isPaid: amenity.amn_paid_svc_ind === 'Y',
+    fees: getAmenityFee(amenity.fee_per_slot),
+  });
+};
+
 const STEPS = [
   { id: 0, title: 'Basic Info', icon: Building2 },
   { id: 1, title: 'Availability & Pricing', icon: Clock },
@@ -100,11 +141,14 @@ const STEPS = [
 
 export default function AddAmenityPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { amenityId } = useParams();
   const accessToken = useAuthStore((state) => state.accessToken);
   const [currentStep, setCurrentStep] = useState(0);
   const [submissionState, setSubmissionState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [societies, setSocieties] = useState<SocietyOption[]>([]);
   const [societiesLoading, setSocietiesLoading] = useState(true);
+  const isEditMode = Boolean(amenityId);
 
   const {
     register,
@@ -113,6 +157,7 @@ export default function AddAmenityPage() {
     watch,
     setValue,
     control,
+    reset,
     formState: { errors }
   } = useForm<FormData>({
     resolver: zodResolver(fullSchema),
@@ -165,6 +210,22 @@ export default function AddAmenityPage() {
     void fetchSocieties();
   }, [accessToken]);
 
+  React.useEffect(() => {
+    const locationState = location.state as { amenity?: AmenityDetail; societyId?: string } | null;
+    const amenity = locationState?.amenity;
+
+    if (!isEditMode) {
+      if (locationState?.societyId) {
+        setValue('societyId', String(locationState.societyId), { shouldValidate: true });
+      }
+      return;
+    }
+
+    if (amenity) {
+      applyAmenityFormValues(amenity, locationState?.societyId, reset);
+    }
+  }, [isEditMode, location.state, reset, setValue]);
+
   // --- Step Validation & Navigation ---
   const handleNext = async () => {
     let fieldsToValidate: any[] = [];
@@ -186,14 +247,19 @@ export default function AddAmenityPage() {
     setSubmissionState('submitting');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/amenities/`, {
-        method: 'POST',
+      const response = await fetch(
+        isEditMode && amenityId
+          ? `${AMENITY_EDIT_API_BASE_URL}/amenitiess/${amenityId}/`
+          : `${API_BASE_URL}/amenities/`,
+        {
+        method: isEditMode ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
         body: JSON.stringify(buildAmenityPayload(data)),
-      });
+        },
+      );
 
       const result = await response.json().catch(() => null);
 
@@ -202,14 +268,18 @@ export default function AddAmenityPage() {
           result?.message ||
             result?.detail ||
             result?.error ||
-            'Failed to add amenity',
+            (isEditMode ? 'Failed to update amenity' : 'Failed to add amenity'),
         );
       }
 
-      toast.success('Amenity added successfully!');
+      toast.success(isEditMode ? 'Amenity updated successfully!' : 'Amenity added successfully!');
       setSubmissionState('success');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to save amenity';
+      const message = error instanceof Error
+        ? error.message
+        : isEditMode
+          ? 'Unable to update amenity'
+          : 'Unable to save amenity';
       toast.error(message);
       setSubmissionState('error');
     }
@@ -242,9 +312,13 @@ export default function AddAmenityPage() {
         >
           <CheckCircle2 className="h-12 w-12" />
         </motion.div>
-        <h1 className="text-3xl font-bold tracking-tight mb-2">Amenity added successfully</h1>
+        <h1 className="text-3xl font-bold tracking-tight mb-2">
+          {isEditMode ? 'Amenity updated successfully' : 'Amenity added successfully'}
+        </h1>
         <p className="text-muted-foreground mb-8 max-w-md">
-          The amenity has been created and is now available for residents to book.
+          {isEditMode
+            ? 'The amenity details have been updated for this society.'
+            : 'The amenity has been created and is now available for residents to book.'}
         </p>
         <Button size="lg" onClick={() => navigate('/')} className="w-full sm:w-auto px-8">
           View Amenities <ArrowRight className="ml-2 h-4 w-4" />
@@ -290,7 +364,9 @@ export default function AddAmenityPage() {
             {React.createElement(STEPS[currentStep].icon, { className: "h-5 w-5" })}
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Add Amenity</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              {isEditMode ? 'Edit Amenity' : 'Add Amenity'}
+            </h1>
             <p className="text-sm text-muted-foreground">{STEPS[currentStep].title}</p>
           </div>
         </div>
@@ -515,7 +591,7 @@ export default function AddAmenityPage() {
                 isLoading={submissionState === 'submitting'}
                 className="w-full sm:w-auto sm:ml-auto px-8 h-11"
               >
-                Save Amenity <CheckCircle2 className="ml-2 h-4 w-4" />
+                {isEditMode ? 'Update Amenity' : 'Save Amenity'} <CheckCircle2 className="ml-2 h-4 w-4" />
               </Button>
             )}
           </div>

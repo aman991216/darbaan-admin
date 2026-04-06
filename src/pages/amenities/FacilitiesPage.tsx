@@ -7,16 +7,26 @@ import {
   Clock,
   IndianRupee,
   MapPin,
+  MoreVertical,
+  Pencil,
   Plus,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { Card } from '@/src/components/ui/Card';
 import { Button } from '@/src/components/ui/Button';
 import { Badge } from '@/src/components/ui/Badge';
 import { Skeleton } from '@/src/components/ui/Skeleton';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/src/components/ui/DropdownMenu';
 import { cn } from '@/src/lib/utils';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuthStore } from '@/src/stores/authStore';
+import { toast } from 'sonner';
 
 interface AmenityApiItem {
   amn_key?: string | number;
@@ -39,6 +49,7 @@ interface AmenityCardData {
   pricing: string;
   bookingType: string;
   recurring: string;
+  raw: AmenityApiItem;
 }
 
 const API_BASE_URL =
@@ -81,6 +92,7 @@ const mapAmenity = (item: AmenityApiItem): AmenityCardData => ({
   pricing: item.amn_paid_svc_ind === 'Y' ? formatFee(item.fee_per_slot) : 'Free',
   bookingType: slotTypeLabelMap[item.amn_slot_type ?? ''] ?? item.amn_slot_type ?? 'N/A',
   recurring: item.amn_multiple_slot_ind === 'Y' ? 'Yes' : 'No',
+  raw: item,
 });
 
 export default function FacilitiesPage() {
@@ -123,6 +135,7 @@ export default function FacilitiesPage() {
         );
 
         const result = await response.json().catch(() => null);
+        console.log('Fetched amenities response:', { status: response.status, result });
 
         if (!response.ok) {
           throw new Error(result?.detail || result?.message || 'Failed to fetch amenities');
@@ -147,6 +160,37 @@ export default function FacilitiesPage() {
     void fetchAmenities();
   }, [accessToken, societyId]);
 
+  const handleEditAmenity = (amenity: AmenityCardData) => {
+    navigate(`/registration/edit-amenity/${amenity.id}`, {
+      state: { amenity: amenity.raw, societyId },
+    });
+  };
+
+  const handleDeleteAmenity = async (amenity: AmenityCardData) => {
+    const confirmed = window.confirm(`Delete ${amenity.title}? This action cannot be undone.`);
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/amenities/${amenity.id}/`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+      });
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.detail || result?.message || 'Failed to delete amenity');
+      }
+
+      setAmenities((current) => current.filter((item) => item.id !== amenity.id));
+      toast.success('Amenity deleted successfully!');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to delete amenity');
+    }
+  };
+
   return (
     <div className="space-y-8 pb-12">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -164,7 +208,11 @@ export default function FacilitiesPage() {
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Societies
           </Button>
-          <Button size="sm" className="h-9" onClick={() => navigate('/registration/add-amenity')}>
+          <Button
+            size="sm"
+            className="h-9"
+            onClick={() => navigate('/registration/add-amenity', { state: { societyId } })}
+          >
             <Plus className="mr-2 h-4 w-4" />
             Add Amenity
           </Button>
@@ -211,21 +259,43 @@ export default function FacilitiesPage() {
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2">
           {amenities.map((amenity) => (
             <Card key={amenity.id} className="p-6 hover:shadow-md transition-all">
-              <div className="flex items-start gap-4">
-                <div className={cn('p-4 rounded-2xl shrink-0', 'text-primary bg-primary/10')}>
-                  <Building2 size={28} />
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-bold">{amenity.title}</h3>
-                    <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wider">
-                      {amenity.category}
-                    </Badge>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <div className={cn('p-4 rounded-2xl shrink-0', 'text-primary bg-primary/10')}>
+                    <Building2 size={28} />
                   </div>
-                  <p className="text-sm text-muted-foreground leading-relaxed max-w-sm">
-                    {amenity.description}
-                  </p>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-xl font-bold">{amenity.title}</h3>
+                      <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wider">
+                        {amenity.category}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-relaxed max-w-sm">
+                      {amenity.description}
+                    </p>
+                  </div>
                 </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-primary/10 text-primary hover:bg-primary/15">
+                      <MoreVertical className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuItem onClick={() => handleEditAmenity(amenity)}>
+                      <Pencil className="mr-2 h-4 w-4 text-primary" />
+                      Edit Amenity
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => handleDeleteAmenity(amenity)}
+                      className="text-danger-600 focus:text-danger-700"
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete Amenity
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
 
               <div className="mt-8 grid grid-cols-2 gap-4 border-t border-border pt-6">
